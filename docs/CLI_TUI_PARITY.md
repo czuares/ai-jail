@@ -65,6 +65,9 @@ or integration rather than saved sandbox authority.
 
 - Filesystem overlays and exclusions: `--overlay-map`, `--hide-dotdir`,
   `--mask`, `--mask-except`, `--deny-path`, `--deny-path-except`
+- Keychain lookups under agent state: `--keychain`, `--no-keychain` (macOS; a
+  restriction with no onboarding row, shown by `status`, `status --json` as the
+  `keychain` grant, and `--dry-run` as the absence of the Keychain rules)
 - Kernel enforcement overrides: `--landlock`, `--no-landlock`, `--seccomp`,
   `--no-seccomp`, `--rlimits`, `--no-rlimits`
 - CPU affinity locked by seccomp: `--cpus` (Linux; shown by `--dry-run` as

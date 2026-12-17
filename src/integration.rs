@@ -236,6 +236,18 @@ impl StatusReport {
         } else {
             restricted.push("agent_state".into());
         }
+        if cfg!(target_os = "macos")
+            && onboarding_complete
+            && config.agent_state_enabled()
+            && config.keychain_enabled()
+            && harnesses
+                .iter()
+                .any(|name| name == "claude" || name == "codex")
+        {
+            allowed.push("keychain".into());
+        } else {
+            restricted.push("keychain".into());
+        }
         if !config.ro_maps.is_empty() {
             allowed.push("read_only_directories".into());
         }
@@ -682,6 +694,56 @@ mod tests {
         let open = json["grants"]["open"].as_array().unwrap();
         assert!(open.iter().any(|grant| grant == "private_hosts"));
         assert!(open.iter().any(|grant| grant == "full_github"));
+    }
+
+    #[test]
+    fn status_reports_the_keychain_grant_only_when_it_can_apply() {
+        let grants = |config: &crate::config::Config, harness: &str| {
+            let report = StatusReport::build(StatusInput {
+                project: Path::new("/project"),
+                policy_path: Path::new("/project"),
+                profile_present: true,
+                named_profile: None,
+                onboarding_complete: true,
+                harnesses: &[harness.into()],
+                config,
+                requests: &RequestSet::default(),
+                approved: &[],
+                blockers: Vec::new(),
+            });
+            let json = serde_json::to_value(report).unwrap();
+            let has = |list: &str| {
+                json["grants"][list]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|grant| grant == "keychain")
+            };
+            (has("allowed"), has("restricted"))
+        };
+        let on = crate::config::Config {
+            agent_state: Some(true),
+            ..crate::config::Config::default()
+        };
+        assert_eq!(
+            grants(&on, "claude"),
+            (cfg!(target_os = "macos"), !cfg!(target_os = "macos"))
+        );
+        assert_eq!(
+            grants(&on, "codex"),
+            (cfg!(target_os = "macos"), !cfg!(target_os = "macos"))
+        );
+        let off = crate::config::Config {
+            no_keychain: Some(true),
+            ..on.clone()
+        };
+        assert_eq!(grants(&on, "gemini"), (false, true));
+        assert_eq!(grants(&off, "claude"), (false, true));
+        let no_state = crate::config::Config {
+            agent_state: Some(false),
+            ..crate::config::Config::default()
+        };
+        assert_eq!(grants(&no_state, "claude"), (false, true));
     }
 
     #[test]

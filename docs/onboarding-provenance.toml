@@ -323,6 +323,25 @@ verified_by = [
 guide_sections = ["Named profiles"]
 
 [[claim]]
+# Advanced CLI/config-only restriction: it removes authority, so there is no
+# onboarding message and no review line; `status` and `--dry-run` show it.
+message_ids = []
+policy = "onboarding.advanced_no_keychain_restriction"
+config_fields = ["no_keychain"]
+cli_flags = ["--no-keychain", "--keychain"]
+enforced_by = [
+  "src/config.rs::Config::keychain_enabled",
+  "src/sandbox/seatbelt.rs::push_claude_keychain_section",
+  "src/integration.rs::StatusReport::build",
+]
+verified_by = [
+  "config::tests::keychain_opt_out_survives_lower_layers_and_project_cannot_undo_it",
+  "sandbox::seatbelt::tests::no_keychain_drops_only_the_keychain_rules_from_agent_state",
+  "integration::tests::status_reports_the_keychain_grant_only_when_it_can_apply",
+]
+guide_sections = ["Keychain lookups"]
+
+[[claim]]
 message_ids = []
 policy = "onboarding.wsl_gpu_devices"
 config_fields = ["no_gpu", "lockdown"]

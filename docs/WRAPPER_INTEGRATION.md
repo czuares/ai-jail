@@ -179,7 +179,9 @@ and `blockers`. Stable blocker codes include `onboarding_required`,
 `required_grant_not_approved`, `missing_approved_env`, `directory_drift`,
 `changed_ssh_key`, `backend_unavailable`, and `limits_unavailable` (an
 explicit resource limit or CPU set this host cannot apply; a launch or
-`--init` with it is refused). Status is read-only and never prompts.
+`--init` with it is refused). Status is read-only and never prompts. The
+`keychain` grant is `allowed` only on macOS for a Claude or Codex harness with
+agent state on and `--no-keychain` off; otherwise it is `restricted`.
 
 `named_profile` is present only when `--profile NAME` selected a named
 profile (`[profiles.NAME]` in the global config), and carries `NAME`.

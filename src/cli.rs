@@ -171,6 +171,9 @@ OPTIONS:
     --no-toolchains / --toolchains Disable/enable dev-toolchain cache
                                    persistence (rust/cargo, go, node, …;
                                    default: on; Linux)
+    --no-keychain / --keychain     Drop/allow every macOS Keychain lookup that
+                                   agent state grants (default: allowed;
+                                   overrides agent state; no effect on Linux)
     --ssh / --no-ssh               OPEN: share ~/.ssh + ambient SSH agent (default: off)
                                      Use `configure` for selected-key SSH
     --pictures / --no-pictures     Share ~/Pictures read-only (default: off)
@@ -276,6 +279,7 @@ pub struct CliArgs {
     pub worktree: Option<bool>,
     pub mise: Option<bool>,
     pub toolchains: Option<bool>,
+    pub keychain: Option<bool>,
     pub save_config: Option<bool>,
     pub hide_config: Option<bool>,
     pub ssh: Option<bool>,
@@ -759,6 +763,9 @@ pub fn parse_from(mut parser: lexopt::Parser) -> Result<CliArgs, String> {
             }
             Long(s @ ("toolchains" | "no-toolchains")) => {
                 args.toolchains = Some(s == "toolchains");
+            }
+            Long(s @ ("keychain" | "no-keychain")) => {
+                args.keychain = Some(s == "keychain");
             }
             Long(s @ ("save-config" | "no-save-config")) => {
                 args.save_config = Some(s == "save-config");
@@ -1298,6 +1305,8 @@ const SANDBOX_LONG_FLAGS: &[&str] = &[
     "--no-mise",
     "--toolchains",
     "--no-toolchains",
+    "--keychain",
+    "--no-keychain",
     "--save-config",
     "--no-save-config",
     "--hide-config",
@@ -1649,6 +1658,7 @@ mod tests {
             "audit-log",
             "mise",
             "toolchains",
+            "keychain",
             "save-config",
             "hide-config",
         ];
@@ -2231,6 +2241,24 @@ mod tests {
         let args = parse_test(&["--", "bash", "--toolchains"]).unwrap();
         assert_eq!(args.toolchains, None);
         assert_eq!(args.command, ["bash", "--toolchains"]);
+    }
+
+    #[test]
+    fn parse_keychain_last_wins() {
+        assert_eq!(parse_test(&["bash"]).unwrap().keychain, None);
+        assert_eq!(
+            parse_test(&["--no-keychain", "bash"]).unwrap().keychain,
+            Some(false)
+        );
+        assert_eq!(
+            parse_test(&["--no-keychain", "--keychain", "bash"])
+                .unwrap()
+                .keychain,
+            Some(true)
+        );
+        let args = parse_test(&["--", "bash", "--no-keychain"]).unwrap();
+        assert_eq!(args.keychain, None);
+        assert_eq!(args.command, ["bash", "--no-keychain"]);
     }
 
     #[test]

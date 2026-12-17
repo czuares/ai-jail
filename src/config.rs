@@ -325,6 +325,13 @@ pub struct Config {
     /// only disable it, never enable it. `--lockdown` disables it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub no_toolchains: Option<bool>,
+    /// Drop every macOS Keychain lookup that agent state otherwise allows
+    /// (Claude's and Codex's security-daemon services, the login Keychain
+    /// database read, and the `USER` passthrough). Takes precedence over
+    /// `agent_state`; the rest of agent state is unchanged. No effect on
+    /// Linux. The untrusted project `.ai-jail` may only set it to `true`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_keychain: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub no_save_config: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -955,6 +962,9 @@ impl Config {
     }
     pub fn toolchains_enabled(&self) -> bool {
         self.no_toolchains != Some(true)
+    }
+    pub fn keychain_enabled(&self) -> bool {
+        self.no_keychain != Some(true)
     }
     pub fn worktree_enabled(&self) -> bool {
         self.no_worktree == Some(false)
@@ -2305,6 +2315,7 @@ fn merge_trusted(global: Config, local: Config) -> Config {
     take!(terminal_appearance);
     take!(no_mise);
     take!(no_toolchains);
+    take!(no_keychain);
     take!(no_worktree);
     take!(no_save_config);
     take!(no_hide_config);
@@ -2899,6 +2910,7 @@ pub(crate) fn merge_layer_report(
         .systemd_user_enabled());
     monotonic!(no_mise, |config: &Config| config.mise_enabled());
     monotonic!(no_toolchains, |config: &Config| config.toolchains_enabled());
+    monotonic!(no_keychain, |config: &Config| config.keychain_enabled());
     monotonic!(no_worktree, |config: &Config| config.worktree_enabled());
     monotonic!(agent_state, |config: &Config| config.agent_state_enabled());
     monotonic!(inherit_env, |config: &Config| config.inherit_env_enabled());
@@ -3575,6 +3587,7 @@ pub fn merge(cli: &CliArgs, existing: Config) -> Config {
     direct!(audit_log);
     invert!(mise, no_mise);
     invert!(toolchains, no_toolchains);
+    invert!(keychain, no_keychain);
     invert!(save_config, no_save_config);
     invert!(hide_config, no_hide_config);
     direct!(ssh);
@@ -3800,6 +3813,7 @@ pub fn display_status(config: &Config, stored_path: Option<&Path>) {
     print_opt_in_tristate("  Git worktree", config.no_worktree);
     print_auto_tristate("  Mise", config.no_mise);
     print_auto_tristate("  Toolchains", config.no_toolchains);
+    print_auto_tristate("  Keychain", config.no_keychain);
     print_default_on_tristate("  Save config", config.no_save_config);
     print_default_on_tristate("  Hide .ai-jail", config.no_hide_config);
     print_shared_or_hidden("  SSH keys", config.ssh);
@@ -5904,6 +5918,7 @@ no_gpu = true
             no_worktree: Some(false),
             no_mise: None,
             no_toolchains: None,
+            no_keychain: Some(true),
             no_save_config: Some(true),
             no_hide_config: Some(false),
             ssh: Some(true),
@@ -8618,6 +8633,83 @@ ANTHROPIC_API_KEY = "api.anthropic.com"
     }
 
     #[test]
+    fn keychain_enabled_by_default_and_old_configs_parse() {
+        let cfg =
+            parse_toml("command = [\"claude\"]\nagent_state = true\n").unwrap();
+        assert_eq!(cfg.no_keychain, None);
+        assert!(cfg.keychain_enabled());
+
+        let cfg = parse_toml("no_keychain = true\n").unwrap();
+        assert_eq!(cfg.no_keychain, Some(true));
+        assert!(!cfg.keychain_enabled());
+        let cfg = parse_toml("no_keychain = false\n").unwrap();
+        assert!(cfg.keychain_enabled());
+    }
+
+    #[test]
+    fn keychain_opt_out_survives_lower_layers_and_project_cannot_undo_it() {
+        let global = Config {
+            no_keychain: Some(true),
+            ..Config::default()
+        };
+        let project = Config {
+            no_keychain: Some(false),
+            ..Config::default()
+        };
+        let (merged, refusals) =
+            merge_with_global_report(global, project, Path::new("/project"));
+        assert!(!merged.keychain_enabled());
+        assert!(refusals.iter().any(|r| r.field == "no_keychain"));
+
+        let project = Config {
+            no_keychain: Some(true),
+            ..Config::default()
+        };
+        let (merged, refusals) = merge_with_global_report(
+            Config::default(),
+            project,
+            Path::new("/project"),
+        );
+        assert!(!merged.keychain_enabled());
+        assert!(refusals.is_empty());
+    }
+
+    #[test]
+    fn keychain_trusted_layers_and_cli_override_in_order() {
+        let global = Config {
+            no_keychain: Some(true),
+            ..Config::default()
+        };
+        let trusted = Config {
+            no_keychain: Some(false),
+            ..Config::default()
+        };
+        assert!(merge_trusted(global.clone(), trusted).keychain_enabled());
+
+        let cli = CliArgs {
+            keychain: Some(false),
+            ..CliArgs::default()
+        };
+        assert!(!merge(&cli, Config::default()).keychain_enabled());
+        let cli = CliArgs {
+            keychain: Some(true),
+            ..CliArgs::default()
+        };
+        assert!(merge(&cli, global).keychain_enabled());
+    }
+
+    #[test]
+    fn keychain_opt_out_does_not_depend_on_agent_state() {
+        let config = Config {
+            agent_state: Some(true),
+            no_keychain: Some(true),
+            ..Config::default()
+        };
+        assert!(config.agent_state_enabled());
+        assert!(!config.keychain_enabled());
+    }
+
+    #[test]
     fn mise_enabled_accessor() {
         assert!(
             Config {
@@ -9380,6 +9472,7 @@ hide_dotdirs = [".my_secrets"]
             no_worktree: None,
             no_mise: None,
             no_toolchains: None,
+            no_keychain: None,
             no_save_config: Some(true),
             no_hide_config: None,
             ssh: None,

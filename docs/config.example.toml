@@ -67,6 +67,7 @@
 # allow_pty = false
 # allow_loopback_listen = false
 # allow_loopback_connect = false
+# no_keychain = false          # true drops the Keychain lookups agent_state grants
 
 # Isolation, terminal and diagnostics
 # lockdown = false

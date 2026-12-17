@@ -263,6 +263,7 @@ fn apply_child_env(
     // already choose a value through --env.
     let claude_agent_state = !config.lockdown_enabled()
         && config.agent_state_enabled()
+        && config.keychain_enabled()
         && config.has_harness("claude");
     if claude_agent_state
         && !config.env_pass().iter().any(|entry| {
@@ -599,6 +600,7 @@ fn generate_sbpl_profile_for_tty(
 fn push_claude_keychain_section(profile: &mut String, config: &Config) {
     if config.lockdown_enabled()
         || !config.agent_state_enabled()
+        || !config.keychain_enabled()
         || !config.has_harness("claude")
     {
         return;
@@ -1047,7 +1049,7 @@ fn push_codex_mach_section(profile: &mut String, config: &Config) {
             "(allow mach-lookup (global-name \"{service}\"))\n"
         ));
     }
-    if config.agent_state_enabled() {
+    if config.agent_state_enabled() && config.keychain_enabled() {
         profile.push_str(
             "(allow mach-lookup (global-name \"com.apple.SecurityServer\"))\n",
         );
@@ -1786,6 +1788,7 @@ fn macos_read_paths(config: &Config, project_dir: &Path) -> Vec<PathBuf> {
     // Keychain daemon performs item access and writes through its XPC API.
     if !config.lockdown_enabled()
         && config.agent_state_enabled()
+        && config.keychain_enabled()
         && config.has_harness("claude")
     {
         let keychain_db =
@@ -2372,6 +2375,94 @@ mod tests {
         assert!(!lockdown_profile.contains("com.apple.securityd.xpc"));
         assert!(!lockdown_profile.contains("com.apple.SecurityServer"));
         assert!(!lockdown_profile.contains("login.keychain-db"));
+    }
+
+    #[test]
+    fn no_keychain_drops_only_the_keychain_rules_from_agent_state() {
+        let fixture = agent_state_fixture_home("no-keychain");
+        let keychain_dir = fixture.home.join("Library/Keychains");
+        std::fs::create_dir_all(&keychain_dir).unwrap();
+        std::fs::write(keychain_dir.join("login.keychain-db"), b"fixture")
+            .unwrap();
+        let project = Path::new("/tmp/test-project");
+        let keychain_line = |line: &&str| {
+            line.contains("securityd.xpc")
+                || line.contains("SecurityServer")
+                || line.contains("login.keychain-db")
+                || line.contains("macOS Keychain")
+        };
+        let keychain_free = |profile: &str| -> Vec<String> {
+            profile
+                .lines()
+                .filter(|line| !keychain_line(line))
+                .map(str::to_string)
+                .collect()
+        };
+
+        for harness in ["claude", "codex"] {
+            let on = Config {
+                command: vec![harness.into()],
+                agent_state: Some(true),
+                no_mise: Some(true),
+                ..Config::default()
+            };
+            let baseline = generate_sbpl_profile(&on, project);
+            assert!(
+                baseline.contains("com.apple.SecurityServer"),
+                "{harness} baseline must keep its Keychain lookup"
+            );
+            for unset in [None, Some(false)] {
+                let same = Config {
+                    no_keychain: unset,
+                    ..on.clone()
+                };
+                assert_eq!(
+                    generate_sbpl_profile(&same, project),
+                    baseline,
+                    "no_keychain={unset:?} must not change the {harness} profile"
+                );
+            }
+
+            let off = Config {
+                no_keychain: Some(true),
+                ..on.clone()
+            };
+            let profile = generate_sbpl_profile(&off, project);
+            assert!(!profile.contains("com.apple.securityd.xpc"));
+            assert!(!profile.contains("com.apple.SecurityServer"));
+            assert!(!profile.contains("login.keychain-db"));
+            assert_eq!(
+                keychain_free(&profile),
+                keychain_free(&baseline),
+                "{harness}: only Keychain rules may differ"
+            );
+            let state_dir =
+                canonicalize_or_keep(&fixture.home.join(format!(".{harness}")));
+            assert!(
+                profile.contains(&sbpl_escape(
+                    state_dir.to_string_lossy().as_ref()
+                )),
+                "{harness} state directory must stay granted"
+            );
+        }
+    }
+
+    #[test]
+    fn no_keychain_withholds_user_even_with_claude_agent_state() {
+        let _env = ENV_LOCK.lock().unwrap();
+        let _user = EnvVarGuard::set("USER", "ai-jail-test-user");
+        let config = Config {
+            command: vec!["claude".into()],
+            agent_state: Some(true),
+            no_keychain: Some(true),
+            no_mise: Some(true),
+            ..Config::default()
+        };
+        let cmd =
+            build(&config, Path::new("/tmp/test-project"), false, None, None)
+                .unwrap();
+        let env: std::collections::HashMap<_, _> = cmd.get_envs().collect();
+        assert!(!env.contains_key(&std::ffi::OsStr::new("USER")));
     }
 
     #[test]

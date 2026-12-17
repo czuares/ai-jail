@@ -249,6 +249,12 @@ must still appear in the final `Complete effective access` review.
   widens is printed as a `profile=NAME widens=FIELD` line before the launch.
 - `--cpus LIST` and `cpus`: the CPU set, locked by seccomp, Linux only. The
   review shows it as `cpus=LIST`.
+- `--no-keychain` / `--keychain` and `no_keychain`: drop the macOS Keychain
+  lookups agent state grants, for harnesses that authenticate another way. It
+  only removes authority, so the review has no line to show for it; the
+  `Agent state` row stays and the effect appears in `status`, `status --json`
+  (`keychain` grant) and as missing rules in the `--dry-run` profile. A
+  checklist row would imply a login the harness may still need.
 - `--claude-dir PATH` and `claude_dir`: an explicit Claude config directory
   (`CLAUDE_CONFIG_DIR`), trusted-global or CLI only. It names a host path
   that onboarding cannot validate as a checklist row. The review shows it as

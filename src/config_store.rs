@@ -1670,6 +1670,7 @@ enum DirectionalAuthority {
     Worktree,
     Mise,
     Toolchains,
+    Keychain,
     AgentState,
     BrowserProfile,
     UpdateCheck,
@@ -1817,6 +1818,7 @@ const CONFIG_FIELD_POLICY: &[ConfigFieldPolicy] = &[
     directional_policy!("no_worktree", Worktree, "worktree-metadata"),
     directional_policy!("no_mise", Mise, "mise-state"),
     directional_policy!("no_toolchains", Toolchains, "toolchain-state"),
+    directional_policy!("no_keychain", Keychain, "macos-keychain"),
     excluded_policy!("no_save_config", Preference),
     directional_policy!("no_hide_config", HideConfig, "visible-legacy-config"),
     directional_policy!("ssh", Ssh, "ssh"),
@@ -1961,6 +1963,9 @@ impl DirectionalAuthority {
             Self::Mise => c.no_mise == Some(false) && b.no_mise == Some(true),
             Self::Toolchains => {
                 c.no_toolchains == Some(false) && b.no_toolchains == Some(true)
+            }
+            Self::Keychain => {
+                c.no_keychain == Some(false) && b.no_keychain == Some(true)
             }
             Self::AgentState => {
                 c.agent_state == Some(true) && b.agent_state == Some(false)
@@ -2907,6 +2912,7 @@ mod tests {
             no_worktree: Some(true),
             no_mise: Some(true),
             no_toolchains: Some(true),
+            no_keychain: Some(true),
             agent_state: Some(false),
             browser_profile: Some("hard".into()),
             update_check: Some(false),
@@ -2953,6 +2959,7 @@ mod tests {
             no_worktree: Some(false),
             no_mise: Some(false),
             no_toolchains: Some(false),
+            no_keychain: Some(false),
             agent_state: Some(true),
             browser_profile: Some("soft".into()),
             update_check: Some(true),

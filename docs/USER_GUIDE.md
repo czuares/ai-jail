@@ -825,6 +825,24 @@ A `--claude-dir` that names the host's own Claude config directory shares the
 host's login like agent state does: signing out inside the jail signs the
 host out too.
 
+## Keychain lookups
+
+On macOS, agent state lets Claude and Codex use the Keychain: the
+security-daemon Mach services, a read-only login Keychain database, and (for
+Claude) the `USER` variable its item lookup needs. `--no-keychain` (or
+`no_keychain = true` in the global config, a profile, or the saved project
+policy) removes exactly those and takes precedence over `agent_state`; the
+state directories stay mounted. `--keychain` restores the default. A harness
+that authenticates another way, such as an API key or a cloud provider
+profile, does not need the Keychain.
+
+It is an advanced CLI/config-only restriction: it only removes authority, so
+the effective-access review has no line for it. `ai-jail status` prints
+`Keychain`, `status --json` reports the `keychain` grant as `allowed` or
+`restricted`, and `--dry-run` shows the profile without the Keychain rules. A
+repository policy may set it to `true` and can never clear it. On Linux the
+option is accepted and does nothing, because there is no Keychain.
+
 ## Documentation drift controls
 
 The screen sketches above are curated walkthroughs, not byte-for-byte terminal
