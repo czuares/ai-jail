@@ -260,6 +260,8 @@ impl GrantSpec {
 pub(crate) struct Selection {
     pub api_access: bool,
     pub agent_state: bool,
+    /// Mirrors `no_keychain` for the review text only; never saved as a grant.
+    pub no_keychain: bool,
     pub dependency_hosts: bool,
     pub ssh: bool,
     pub github: bool,
@@ -289,6 +291,7 @@ impl Selection {
     pub(crate) fn from_config(config: &Config) -> Self {
         Self {
             agent_state: config.agent_state_enabled(),
+            no_keychain: !config.keychain_enabled(),
             api_access: config.network == Some(true)
                 || (config.network != Some(false)
                     && crate::sandbox::unprivileged_netns_available()),
@@ -319,6 +322,7 @@ impl Selection {
     ) -> Self {
         Self {
             agent_state: config.agent_state == Some(true),
+            no_keychain: !config.keychain_enabled(),
             api_access: config.network == Some(true)
                 || api_hosts(harness).iter().any(|host| {
                     config.allow_hosts.iter().any(|allowed| allowed == host)
@@ -842,7 +846,11 @@ pub(crate) fn remove_directory_grant(
     }
 }
 
-fn state_grant(harness: &str, saved: Option<bool>) -> GrantSpec {
+fn state_grant(
+    harness: &str,
+    saved: Option<bool>,
+    no_keychain: bool,
+) -> GrantSpec {
     let vars: Vec<&str> = crate::command::harness_api_key_env(harness)
         .iter()
         .copied()
@@ -854,6 +862,7 @@ fn state_grant(harness: &str, saved: Option<bool>) -> GrantSpec {
         format!(" and detected host key(s) {}", vars.join(", "))
     };
     let state = match harness {
+        "claude" if no_keychain => "~/.claude and ~/.claude.json",
         "claude" => {
             "~/.claude and ~/.claude.json; on macOS, Claude credential lookup"
         }
@@ -1604,7 +1613,9 @@ pub(crate) fn prepare_wrapper_request(
             ));
             Ok(direct(grant))
         }
-        "agent_state" => Ok(direct(state_grant(harness, None))),
+        "agent_state" => {
+            Ok(direct(state_grant(harness, None, selection.no_keychain)))
+        }
         "map" => Ok(PreparedWrapperRequest::Directory {
             approval: request.clone(),
             candidate: prepare_directory_candidate(
@@ -1686,7 +1697,7 @@ fn run_sequential(
     if review {
         toggle_allowed(
             &mut selection.agent_state,
-            &state_grant(harness, None),
+            &state_grant(harness, None, selection.no_keychain),
         )?;
     }
     let Some(review) =
@@ -2563,8 +2574,12 @@ pub(crate) fn summary_text(
             .expect("writing to String");
     }
     if selection.agent_state {
-        write!(output, "\n{}\n", state_grant(harness, saved).render())
-            .expect("writing to String");
+        write!(
+            output,
+            "\n{}\n",
+            state_grant(harness, saved, selection.no_keychain).render()
+        )
+        .expect("writing to String");
     }
     if selection.dependency_hosts {
         write!(output, "\n{}\n", dependency_grant(harness, saved).render())
@@ -3782,6 +3797,44 @@ mod tests {
         };
         none.apply_to(&mut config);
         assert_eq!(AdditionalSelection::from_config(&config), none);
+    }
+
+    #[test]
+    fn state_grant_drops_the_credential_lookup_when_keychain_is_off() {
+        let on = state_grant("claude", None, false).resource;
+        let off = state_grant("claude", None, true).resource;
+        assert!(on.contains("Claude credential lookup"));
+        assert!(!off.contains("credential lookup"));
+        assert!(off.contains("~/.claude and ~/.claude.json"));
+        assert_eq!(
+            state_grant("codex", None, true).resource,
+            state_grant("codex", None, false).resource
+        );
+    }
+
+    #[test]
+    fn selection_carries_no_keychain_into_the_state_review() {
+        let config = Config {
+            no_keychain: Some(true),
+            agent_state: Some(true),
+            ..Config::default()
+        };
+        let selection = Selection::from_config(&config);
+        assert!(selection.no_keychain);
+        assert!(!Selection::from_config(&Config::default()).no_keychain);
+        let project = std::env::temp_dir();
+        let text = summary_text(&selection, "claude", &project, None);
+        assert!(text.contains("~/.claude and ~/.claude.json"));
+        assert!(!text.contains("credential lookup"));
+        let open = Selection {
+            no_keychain: false,
+            ..selection
+        };
+        assert!(
+            summary_text(&open, "claude", &project, None)
+                .contains("Claude credential lookup")
+        );
+        assert_eq!(open.grants("claude").no_keychain, None);
     }
 
     #[test]

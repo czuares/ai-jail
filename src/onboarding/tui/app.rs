@@ -742,9 +742,11 @@ impl<'a> App<'a> {
             CapabilityId::ModelApi => {
                 Some(api_grant(&self.harness, api_hosts(&self.harness), None))
             }
-            CapabilityId::HarnessState => {
-                Some(state_grant(&self.harness, None))
-            }
+            CapabilityId::HarnessState => Some(state_grant(
+                &self.harness,
+                None,
+                self.selection.no_keychain,
+            )),
             CapabilityId::Dependencies => {
                 Some(dependency_grant(&self.harness, None))
             }
@@ -786,7 +788,9 @@ impl<'a> App<'a> {
                 }
             }
             CapabilityId::HarnessState => {
-                let resource = state_grant(&self.harness, None).resource;
+                let resource =
+                    state_grant(&self.harness, None, self.selection.no_keychain)
+                        .resource;
                 format!(
                     "Shares\n{resource}.\n\nAllows\n{} and its child processes can use the host login and update that state.\n\nRisk\nSessions and detected API keys can be copied; host state can be changed.\n\n{saved}",
                     self.harness
