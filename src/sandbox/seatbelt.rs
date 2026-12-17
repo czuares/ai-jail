@@ -2385,11 +2385,17 @@ mod tests {
         std::fs::write(keychain_dir.join("login.keychain-db"), b"fixture")
             .unwrap();
         let project = Path::new("/tmp/test-project");
+        let library = sbpl_escape(
+            canonicalize_or_keep(&fixture.home.join("Library"))
+                .to_string_lossy()
+                .as_ref(),
+        );
         let keychain_line = |line: &&str| {
             line.contains("securityd.xpc")
                 || line.contains("SecurityServer")
-                || line.contains("login.keychain-db")
                 || line.contains("macOS Keychain")
+                || line.contains(&format!("{library}\""))
+                || line.contains(&format!("{library}/"))
         };
         let keychain_free = |profile: &str| -> Vec<String> {
             profile
